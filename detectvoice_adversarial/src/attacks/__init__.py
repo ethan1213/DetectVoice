@@ -1,7 +1,7 @@
 """
 Adversarial attacks module for DetectVoice.
 
-   SECURITY & ETHICS NOTICE  
+AVISO: INVESTIGACIÃ“N DEFENSIVA
 These attacks are for DEFENSIVE research purposes only.
 """
 

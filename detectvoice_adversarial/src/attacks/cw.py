@@ -143,7 +143,7 @@ class CarliniWagnerL2:
             f_loss = self._f(outputs, y)
             l2_dist = torch.norm((x_adv - x).view(batch_size, -1), p=2, dim=1)
 
-            loss = l2_dist + self.c * f_loss.sum()
+            loss = (l2_dist.square() + self.c * f_loss).sum()
 
             # Backward pass
             loss.backward()

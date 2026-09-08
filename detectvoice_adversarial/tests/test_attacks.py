@@ -172,3 +172,27 @@ def test_attack_with_different_epsilon(dummy_model, dummy_input, dummy_labels):
 
 if __name__ == "__main__":
     pytest.main([__file__, '-v'])
+
+
+class LinearBoundary(nn.Module):
+    def forward(self, x):
+        score = x.flatten(1).mean(1)
+        return torch.stack((score, -score), dim=1)
+
+
+def test_deepfool_crosses_known_boundary():
+    model = LinearBoundary()
+    x = torch.ones(4, 4)
+    adv, metrics = DeepFool(model, num_classes=2, max_iter=5).generate_single(x, 0)
+    assert metrics['success']
+    assert model(adv.unsqueeze(0)).argmax(1).item() == 1
+    assert torch.isfinite(adv).all()
+
+
+def test_cw_handles_batch_and_crosses_boundary():
+    model = LinearBoundary()
+    x = torch.full((2, 2, 2), 0.1)
+    adv, _ = CarliniWagnerL2(model, c=10, max_iter=80, learning_rate=0.02).generate(x, torch.zeros(2, dtype=torch.long))
+    assert adv.shape == x.shape
+    assert torch.isfinite(adv).all()
+    assert (model(adv).argmax(1) == 1).all()

@@ -1,3 +1,5 @@
+> Demo y alcance verificado: [Guía del MVP](MVP.md).
+
 # DetectVoice Adversarial Suite
 
 **Professional Audio Deepfake Detection with Adversarial Robustness**
