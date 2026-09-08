@@ -89,13 +89,14 @@ class DeepFool:
         iteration = 0
 
         while pred_label == y and iteration < self.max_iter:
-            x_adv.requires_grad = True
+            x_adv = x_adv.detach().requires_grad_(True)
 
             # Forward pass
             f = self.model(x_adv)
 
             # Get gradients for all classes
             gradients = []
+            grad_y = torch.autograd.grad(f[0, y], x_adv, retain_graph=True)[0]
             for k in range(self.num_classes):
                 if k == y:
                     continue
@@ -121,7 +122,7 @@ class DeepFool:
                     else:
                         k_class = k
 
-                    w_k = grad_k
+                    w_k = grad_k - grad_y
                     f_k = f[0, k_class].item()
 
                     # Distance to hyperplane
@@ -134,7 +135,7 @@ class DeepFool:
 
                 # Update adversarial example
                 if best_w is not None:
-                    r = (best_f / (torch.norm(best_w.flatten()) ** 2 + 1e-8)) * best_w
+                    r = (abs(best_f) / (torch.norm(best_w.flatten()) ** 2 + 1e-8)) * best_w
                     x_adv = x_adv + (1 + self.overshoot) * r
 
                     # Clip
