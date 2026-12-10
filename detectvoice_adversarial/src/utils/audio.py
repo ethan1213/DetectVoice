@@ -135,8 +135,22 @@ def load_audio(
     """
     audio_path = Path(audio_path)
 
-    # Load audio
-    waveform, sr = torchaudio.load(audio_path)
+    # Load audio. soundfile covers WAV/FLAC/OGG without extra system deps;
+    # librosa (audioread/ffmpeg) is the fallback for MP3, M4A, etc. This avoids
+    # depending on torchaudio.load, which needs TorchCodec on torchaudio>=2.9.
+    try:
+        import soundfile as sf
+        data, sr = sf.read(str(audio_path), dtype="float32", always_2d=True)
+        waveform = torch.from_numpy(data.T.copy())  # (channels, time)
+    except Exception:
+        import librosa
+        data, sr = librosa.load(str(audio_path), sr=None, mono=False)
+        data = np.atleast_2d(data).astype(np.float32)
+        waveform = torch.from_numpy(data)
+
+    # Downmix to mono: every model in the project expects a single channel
+    if waveform.shape[0] > 1:
+        waveform = waveform.mean(dim=0, keepdim=True)
 
     # Apply offset
     if offset > 0:

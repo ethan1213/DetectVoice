@@ -18,12 +18,12 @@ import sys
 # Add parent directory to path
 sys.path.append(str(Path(__file__).parent.parent.parent))
 
-from src.models.cnn.detector import CNNDetector
-from src.utils.config import ConfigLoader
-from src.utils.logger import setup_logger
-from src.utils.dataloader import AudioDeepfakeDataset, create_dataloaders
-from src.training.adv_train import AdversarialTrainer
-from src.export.export_utils import ModelExporter
+from detectvoice_adversarial.src.models.cnn.detector import CNNDetector
+from detectvoice_adversarial.src.utils.config import ConfigLoader
+from detectvoice_adversarial.src.utils.logger import setup_logger
+from detectvoice_adversarial.src.utils.dataloader import AudioDeepfakeDataset, create_dataloaders
+from detectvoice_adversarial.src.training.adv_train import AdversarialTrainer
+from detectvoice_adversarial.src.export.export_utils import ModelExporter
 
 
 def main(config_path: Path):

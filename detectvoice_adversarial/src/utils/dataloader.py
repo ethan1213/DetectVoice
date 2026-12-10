@@ -41,7 +41,8 @@ class AudioDeepfakeDataset(Dataset):
         feature_type: str = "mel_spectrogram",
         augment: bool = False,
         spec_augment: bool = False,
-        normalize: bool = True
+        normalize: bool = True,
+        feature_params: Optional[Dict] = None
     ):
         """
         Initialize dataset.
@@ -62,7 +63,9 @@ class AudioDeepfakeDataset(Dataset):
         self.normalize = normalize
 
         # Feature extractor
-        self.feature_extractor = AudioFeatureExtractor(sample_rate=sample_rate)
+        # feature_params lets training and inference share the exact same
+        # STFT/mel settings (n_fft, hop_length, n_mels, n_mfcc).
+        self.feature_extractor = AudioFeatureExtractor(sample_rate=sample_rate, **(feature_params or {}))
 
         # Augmentation
         self.augmentation = AudioAugmentation(sample_rate=sample_rate) if augment else None
@@ -88,14 +91,14 @@ class AudioDeepfakeDataset(Dataset):
         real_dir = data_dir / "real"
         if real_dir.exists():
             for ext in ['*.wav', '*.mp3', '*.flac']:
-                for audio_file in real_dir.glob(ext):
+                for audio_file in sorted(real_dir.rglob(ext)):
                     self.samples.append({"path": str(audio_file), "label": 1})
 
         # Fake audio (label = 0)
         fake_dir = data_dir / "fake"
         if fake_dir.exists():
             for ext in ['*.wav', '*.mp3', '*.flac']:
-                for audio_file in fake_dir.glob(ext):
+                for audio_file in sorted(fake_dir.rglob(ext)):
                     self.samples.append({"path": str(audio_file), "label": 0})
 
     def _load_from_metadata(self, metadata_file: Path) -> None:

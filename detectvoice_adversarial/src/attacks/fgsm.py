@@ -15,8 +15,8 @@ import torch
 import torch.nn as nn
 from typing import Tuple, Optional
 import numpy as np
-from src.utils.audio import compute_snr
-from src.utils.logger import get_logger
+from detectvoice_adversarial.src.utils.audio import compute_snr
+from detectvoice_adversarial.src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 

@@ -13,8 +13,8 @@ from pathlib import Path
 # Add parent directory to path
 sys.path.append(str(Path(__file__).parent.parent))
 
-from src.attacks import FGSM, PGD, CarliniWagnerL2, DeepFool
-from src.models.cnn.detector import CNNDetector
+from detectvoice_adversarial.src.attacks import FGSM, PGD, CarliniWagnerL2, DeepFool
+from detectvoice_adversarial.src.models.cnn.detector import CNNDetector
 
 
 class DummyModel(nn.Module):
