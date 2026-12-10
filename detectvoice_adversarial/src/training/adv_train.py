@@ -16,9 +16,9 @@ from typing import Optional, Dict
 import numpy as np
 from tqdm import tqdm
 
-from src.attacks import FGSM, PGD
-from src.utils.logger import get_logger, setup_logger
-from src.export.export_utils import ModelExporter
+from detectvoice_adversarial.src.attacks import FGSM, PGD
+from detectvoice_adversarial.src.utils.logger import get_logger, setup_logger
+from detectvoice_adversarial.src.export.export_utils import ModelExporter
 
 logger = get_logger(__name__)
 

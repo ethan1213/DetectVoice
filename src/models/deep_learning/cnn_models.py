@@ -28,6 +28,8 @@ class CNN1D(nn.Module):
         )
 
     def forward(self, x):
+        if x.dim() == 2:  # raw waveform (batch, time) -> (batch, 1, time)
+            x = x.unsqueeze(1)
         x = self.features(x)
         return self.classifier(x)
 
@@ -57,5 +59,7 @@ class CNN2D(nn.Module):
         )
 
     def forward(self, x):
+        if x.dim() == 3:  # (batch, freq, time) -> (batch, 1, freq, time)
+            x = x.unsqueeze(1)
         x = self.features(x)
         return self.classifier(x)

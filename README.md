@@ -1,414 +1,167 @@
-# DetectVoice Adversarial Suite
+# DetectVoice
 
-**Professional Audio Deepfake Detection with Adversarial Robustness**
+**Detección de voz sintética (audio deepfake) para prevenir estafas por clonación de voz.**
 
----
+[![CI](https://github.com/ethan1213/DetectVoice/actions/workflows/ci.yml/badge.svg)](https://github.com/ethan1213/DetectVoice/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.10%2B-blue)
+![PyTorch](https://img.shields.io/badge/PyTorch-2.x-ee4c2c)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-## ⚠️ CRITICAL SECURITY AND ETHICS NOTICE
+Hoy basta con unos segundos de audio de una persona para clonar su voz y llamar a su familia pidiendo dinero. DetectVoice es un framework open source para **entrenar, evaluar y desplegar detectores que distinguen una voz humana de una generada por IA** (TTS y conversión de voz), con una interfaz web pensada para que cualquier persona, sin saber de IA, pueda subir un audio y recibir una alerta.
 
-### Purpose and Intended Use
-
-This project is designed **EXCLUSIVELY for DEFENSIVE purposes**:
-
-✅ **PERMITTED USES:**
-- Academic research on deepfake detection
-- Testing and improving detector robustness
-- Security auditing and forensic analysis
-- Training robust deepfake detection systems
-- Defensive machine learning research
-
-❌ **PROHIBITED USES:**
-- Creating realistic audio deepfakes
-- Unauthorized voice cloning or impersonation
-- Malicious synthesis or deception
-- Bypassing security systems
-- Any illegal or unethical applications
-
-### Legal and Ethical Responsibilities
-
-**BY USING THIS CODE, YOU AGREE TO:**
-
-1. **Use Responsibly**: Only use for legitimate defensive research and security purposes
-2. **Comply with Laws**: Follow all applicable local, state, and federal laws
-3. **Respect Privacy**: Obtain proper consent before processing voice data
-4. **No Malicious Use**: Never use for creating undetectable deepfakes or impersonation
-5. **Attribution**: Cite this work appropriately in academic research
-
-**DISCLAIMER**: The authors and contributors are NOT responsible for misuse of this software. Users bear full legal and ethical responsibility for their actions.
-
-### Toy Generator Limitations
-
-The included "toy generator" is **INTENTIONALLY LIMITED**:
-- Produces LOW-FIDELITY audio unsuitable for realistic synthesis
-- Designed ONLY for testing discriminators
-- NOT capable of high-quality voice cloning
-- Includes obvious artifacts for detection
-
-This is NOT a production TTS system and should not be used as such.
+Incluye además una **suite de robustez adversarial**: ataques que intentan engañar al detector (FGSM, PGD, Carlini-Wagner, DeepFool, perturbaciones espectrales) y entrenamiento adversarial para endurecerlo, porque un detector que se rompe con ruido imperceptible no sirve en el mundo real.
 
 ---
 
-## 🎯 Project Overview
+## Qué incluye
 
-DetectVoice Adversarial Suite is a comprehensive framework for training, evaluating, and deploying robust audio deepfake detectors. It includes:
+| Componente | Descripción |
+|---|---|
+| **Pipeline de features** | Audio → mel-espectrograma, MFCC, espectrograma o forma de onda. Mismo preprocesamiento en entrenamiento, evaluación y API (`src/pipeline.py`). |
+| **12 arquitecturas integradas** | CNN 1D/2D, LSTM, BiLSTM, GRU, BiGRU, CRNN, ResNet-Audio, Harmonic CNN, ECAPA-TDNN, Conformer, QuartzNet. Se eligen con `--model`. |
+| **Entrenamiento** | AdamW, cosine annealing, early stopping, gradient clipping, checkpoint del mejor modelo, split train/val/test reproducible (semilla fija). TensorBoard y MLflow opcionales. |
+| **Evaluación** | Accuracy, precision/recall/F1 sobre la clase *fake*, ROC-AUC y **EER** (métrica estándar de ASVspoof) sobre un test set que el modelo nunca vio. Guarda `metrics.json`, matriz de confusión y curva ROC. |
+| **API + Web** | FastAPI (`/predict`, `/health`, docs en `/docs`) y una interfaz web en español para subir audios. |
+| **Suite adversarial** | `detectvoice_adversarial/`: ataques, entrenamiento adversarial, evaluación de robustez, exportación a TorchScript/ONNX. Ver su [README](detectvoice_adversarial/README.md). |
+| **Módulos experimentales** | Detectores con Wav2Vec2, HuBERT y AST (transformers), modelos clásicos (SVM, XGBoost, RF), ensambles y variante en Huawei MindSpore. Implementados como módulos, aún no conectados al runner de entrenamiento. |
 
-- **Multiple Detection Models**: CNN, RNN, CRNN, Transformer, Autoencoder, Siamese
-- **Adversarial Robustness**: FGSM, PGD, C&W, DeepFool attacks
-- **GAN Discriminators**: For forensic analysis
-- **Ensemble Detection**: With explainability
-- **Comprehensive Evaluation**: Metrics, plots, and reports
-- **Model Export**: PyTorch, TorchScript, ONNX
-
----
-
-## 📁 Project Structure
-
-```
-detectvoice_adversarial/
-├── data/                          # Data directory
-├── src/
-│   ├── models/                    # Detection models
-│   │   ├── cnn/                   # CNN detector
-│   │   ├── rnn/                   # RNN (LSTM/GRU) detector
-│   │   ├── crnn/                  # CRNN detector
-│   │   ├── transformer/           # Transformer detector
-│   │   ├── autoencoder/           # Autoencoder detector
-│   │   ├── siamese/               # Siamese network
-│   │   ├── discriminator/         # GAN discriminators (forensics)
-│   │   ├── toy_generator/         # Low-fidelity toy generator (testing only)
-│   │   └── ensemble/              # Ensemble detector
-│   ├── attacks/                   # Adversarial attacks
-│   │   ├── fgsm.py               # Fast Gradient Sign Method
-│   │   ├── pgd.py                # Projected Gradient Descent
-│   │   ├── cw.py                 # Carlini & Wagner
-│   │   ├── deepfool.py           # DeepFool
-│   │   └── spec_perturbations.py # Spectral/temporal perturbations
-│   ├── training/                  # Training scripts
-│   │   ├── train_cnn.py
-│   │   └── adv_train.py          # Adversarial training
-│   ├── evaluation/                # Evaluation suite
-│   │   └── robustness_eval.py    # Robustness evaluation
-│   ├── export/                    # Model export utilities
-│   │   └── export_utils.py       # PT, TorchScript, ONNX export
-│   ├── utils/                     # Utilities
-│   │   ├── audio.py              # Audio processing
-│   │   ├── dataloader.py         # Dataset loaders
-│   │   ├── config.py             # Config management
-│   │   └── logger.py             # Logging
-│   └── config/                    # Configuration files
-│       └── cnn_config.yaml
-├── artifacts/                     # Output directory
-│   ├── models/                    # Saved models
-│   ├── metrics/                   # Metrics and reports
-│   ├── plots/                     # Visualizations
-│   └── adversarial_examples/      # Adversarial samples
-├── notebooks/                     # Jupyter notebooks
-├── tests/                         # Unit tests
-├── requirements.txt               # Dependencies
-└── README.md                      # This file
+```mermaid
+flowchart LR
+    A[Audio<br/>wav · flac · mp3] --> B[Carga + resample 16 kHz<br/>mono, 3 s]
+    B --> C[Features<br/>mel · MFCC · STFT]
+    C --> D[Modelo<br/>CNN · RNN · ECAPA · Conformer…]
+    D --> E{P fake}
+    E --> F[API /predict<br/>+ interfaz web]
+    D -. ataques FGSM/PGD/C&W .-> G[Suite adversarial<br/>robustez + adv. training]
 ```
 
----
+## Estado del proyecto
 
-## 🚀 Quick Start
+- ✅ Pipeline completo y probado de punta a punta: datos → entrenamiento → evaluación → API → web (tests automáticos en CI).
+- ✅ Suite adversarial con tests.
+- ⏳ **Pesos pre-entrenados y resultados de benchmark aún no publicados.** El repo no incluye un modelo entrenado; para usar la API hay que entrenar uno (instrucciones abajo). Las métricas que obtengas dependen del dataset que uses.
+- 🔜 Integrar los detectores basados en transformers al runner, publicar pesos y resultados sobre ASVspoof 2019 LA, y análisis en tiempo real por fragmentos.
 
-### Installation
+## Instalación
 
 ```bash
-# Clone repository
-git clone https://github.com/yourusername/detectvoice_adversarial.git
-cd detectvoice_adversarial
+git clone https://github.com/ethan1213/DetectVoice.git
+cd DetectVoice
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 
-# Create virtual environment
-python3.10 -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-
-# Install dependencies
+# Solo CPU (más liviano):
+pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements.txt
+
+# Opcionales (MLflow, TensorBoard, transformers, ONNX…):
+pip install -r requirements-extra.txt
 ```
 
-### Prepare Data
+Para MP3/M4A necesitas `ffmpeg` instalado en el sistema. WAV y FLAC funcionan sin nada extra.
 
-Organize your audio data:
+## Datos
+
+Organiza los audios así (se aceptan subcarpetas):
 
 ```
-data/
-├── train/
-│   ├── real/
-│   │   ├── audio1.wav
-│   │   └── ...
-│   └── fake/
-│       ├── audio1.wav
-│       └── ...
-└── val/
-    ├── real/
-    └── fake/
+data/raw/
+├── real/   # voz humana   (.wav .flac .mp3)
+└── fake/   # voz generada con IA
 ```
 
-### Train a Detector
+Convención de etiquetas: `0 = fake`, `1 = real`. Ver más abajo la lista de datasets recomendados.
+
+## Entrenamiento
 
 ```bash
-# Train CNN detector with adversarial training
-python src/training/train_cnn.py --config src/config/cnn_config.yaml
+python train.py --model cnn_2d                         # mel-espectrograma (por defecto)
+python train.py --model ecapa_tdnn --feature-type mfcc
+python train.py --model bilstm --epochs 30 --data-dir /ruta/a/mis/datos
 ```
 
-### Evaluate Robustness
+Esto guarda `outputs/models/best_model.pt` (incluye arquitectura y features usadas) y `outputs/test_split.json` con los audios reservados para test. Toda la configuración está en `configs/config.yaml`.
 
-```python
-from src.evaluation.robustness_eval import RobustnessEvaluator
-from src.models.cnn.detector import CNNDetector
-
-# Load model
-model = CNNDetector()
-# ... load checkpoint ...
-
-# Evaluate
-evaluator = RobustnessEvaluator(model, device='cuda')
-results = evaluator.evaluate_comprehensive(test_loader)
-```
-
----
-
-## 📊 Adversarial Attacks
-
-### Implemented Attacks
-
-1. **FGSM** (Fast Gradient Sign Method)
-   - Fast single-step attack
-   - Epsilon parameter controls perturbation magnitude
-
-2. **PGD** (Projected Gradient Descent)
-   - Iterative version of FGSM
-   - Stronger and more effective
-
-3. **C&W** (Carlini & Wagner)
-   - Optimization-based attack
-   - Minimizes L2 perturbation
-
-4. **DeepFool**
-   - Finds minimal perturbation to decision boundary
-   - Geometry-based approach
-
-5. **Spectral Perturbations**
-   - Audio-specific attacks
-   - Time warping, frequency masking
-
-### Example Usage
-
-```python
-from src.attacks import FGSM, PGD
-
-# FGSM attack
-fgsm = FGSM(model=detector, epsilon=0.03)
-adv_examples, metrics = fgsm.generate(inputs, labels)
-
-# PGD attack
-pgd = PGD(model=detector, epsilon=0.03, alpha=0.01, num_iter=10)
-adv_examples, metrics = pgd.generate(inputs, labels)
-```
-
----
-
-## 🛡️ Adversarial Training
-
-Train robust models using adversarial examples:
-
-```python
-from src.training.adv_train import AdversarialTrainer
-
-trainer = AdversarialTrainer(
-    model=model,
-    optimizer=optimizer,
-    adv_ratio=0.5,  # 50% adversarial examples
-    attack_type='pgd',
-    attack_params={'epsilon': 0.03, 'alpha': 0.01, 'num_iter': 7}
-)
-
-history = trainer.train(train_loader, val_loader, num_epochs=50)
-```
-
----
-
-## 📦 Model Export
-
-Export models to multiple formats:
-
-```python
-from src.export.export_utils import ModelExporter
-
-exporter = ModelExporter(save_dir='artifacts/models', model_name='CNN_Detector')
-
-# Export to all formats
-export_paths = exporter.export_all(
-    model=model,
-    example_input=example_tensor,
-    optimizer=optimizer,
-    metrics=metrics
-)
-
-# Exports:
-# - model.pt (PyTorch checkpoint)
-# - model_frozen.pt (Frozen model)
-# - model.ts (TorchScript)
-# - model.onnx (ONNX)
-```
-
----
-
-## 🎯 Ensemble Detection
-
-Combine multiple models for robust detection:
-
-```python
-from src.models.ensemble.ensemble import EnsembleDetector
-
-ensemble = EnsembleDetector(
-    models=[cnn_detector, rnn_detector, transformer_detector],
-    weights=[0.4, 0.3, 0.3],
-    voting='soft'
-)
-
-# Predict with explanation
-result = ensemble.predict_with_explanation(input_audio)
-print(result['prediction'])
-print(result['confidence'])
-print(result['explanation'])
-```
-
----
-
-## 📈 Evaluation and Metrics
-
-Comprehensive robustness evaluation:
-
-- **Clean Accuracy**: Performance on unmodified samples
-- **Adversarial Accuracy**: Performance on adversarial examples
-- **Robustness Drop**: Difference between clean and adversarial accuracy
-- **AUROC, Precision, Recall, F1**
-- **Confusion Matrices**
-- **ROC Curves**
-
-All metrics are automatically saved to:
-- `metrics.json`
-- `metrics.csv`
-- Visualization plots
-
----
-
-## 🧪 Testing
-
-Run unit tests:
+## Evaluación
 
 ```bash
-pytest tests/ -v
+python evaluate.py
 ```
 
----
+Mide sobre el test split guardado y deja `outputs/metrics.json`, `outputs/plots/confusion_matrix.png` y `outputs/plots/roc_curve.png`.
 
-## 📚 Citation
+## API e interfaz web
 
-If you use this code in your research, please cite:
-
-```bibtex
-@software{detectvoice_adversarial,
-  title={DetectVoice Adversarial Suite: Robust Audio Deepfake Detection},
-  author={Your Name},
-  year={2025},
-  url={https://github.com/yourusername/detectvoice_adversarial}
-}
+```bash
+python main_api.py
+# Web:  http://127.0.0.1:8000
+# Docs: http://127.0.0.1:8000/docs
 ```
 
----
+```bash
+curl -F "file=@llamada.wav" http://127.0.0.1:8000/predict
+```
 
-## 📄 License
+```json
+{"filename": "llamada.wav", "is_fake": true, "label": "fake",
+ "probability_fake": 0.93, "confidence": 0.93, "model": "cnn_2d", "analyzed_seconds": 3.0}
+```
 
-This project is released under the MIT License with additional ethical use clauses.
+Variables de entorno: `DETECTVOICE_CHECKPOINT`, `DETECTVOICE_CONFIG`, `DETECTVOICE_MAX_UPLOAD_MB` (20 por defecto), `DETECTVOICE_CORS_ORIGINS`, `HOST`, `PORT`. Si no hay un modelo entrenado, `/predict` responde `503`: la API nunca inventa una predicción. Los archivos subidos se procesan en un temporal y se borran de inmediato.
 
-**IMPORTANT**: Users must comply with all legal and ethical guidelines. Misuse for creating deepfakes or unauthorized voice cloning is strictly prohibited.
+## Tests
 
----
+```bash
+pip install pytest httpx
+pytest -q
+```
 
-## 🤝 Contributing
+Incluye un test de punta a punta (audio sintético → entrenamiento → evaluación → API), pruebas de cada arquitectura integrada y de los ataques adversariales.
 
-Contributions for defensive research are welcome! Please:
+## Estructura
 
-1. Ensure contributions align with defensive purposes
-2. Include tests for new features
-3. Follow the code style
-4. Update documentation
+```
+├── train.py · evaluate.py · main_api.py   # puntos de entrada
+├── configs/config.yaml                    # toda la configuración
+├── src/
+│   ├── pipeline.py                        # carga de audio, features, carga de modelos
+│   ├── models/                            # deep_learning, advanced, transformers, classical, ensemble
+│   ├── training/train_master.py           # loop de entrenamiento
+│   ├── preprocessing/ · visualization/
+├── detectvoice_adversarial/               # ataques, adv. training, robustez, export
+├── frontend/index.html                    # interfaz web
+└── tests/
+```
 
----
+## Datasets recomendados
 
-## 📞 Contact
+Datasets públicos de voz real y sintética recomendados para entrenar y evaluar:
 
-For questions about responsible use or research collaborations:
-- Email: your.email@example.com
-- Issues: GitHub Issues
-
----
-
-## 🔒 Security Policy
-
-If you discover a security vulnerability or potential misuse:
-
-1. **DO NOT** open a public issue
-2. Email directly to: security@example.com
-3. Provide detailed information
-4. Allow reasonable time for response
-
----
-
-## ⚖️ Ethical Guidelines Summary
-
-1. **Defensive Research Only**: This tool is for detection, not creation
-2. **Consent Required**: Obtain consent for processing voice data
-3. **Legal Compliance**: Follow all applicable laws
-4. **No Malicious Use**: Never use for unauthorized impersonation
-5. **Transparency**: Disclose limitations and capabilities honestly
-
-**Remember**: With great power comes great responsibility. Use this tool ethically and legally.
-
----
-## 📚 Datasets Utilizados (Voz Real, Sintética y Deepfake)
-
-Este proyecto utiliza y recomienda múltiples datasets de voz real y sintetizada para entrenar y evaluar modelos de detección de deepfakes. Aquí están los enlaces oficiales y las referencias mencionadas previamente:
-
----
-
-### 🔹 ASVspoof 2019 — Real + Sintética (TTS, VC, Replay)
+### ASVspoof 2019 — Real + Sintética (TTS, VC, Replay)
 Dataset clásico y base de investigación para detección de audio falsificado.
 
 - Sitio oficial: https://www.asvspoof.org/index2019.html
 - Info completa: https://cisaad.umbc.edu/asvspoof-2019-a-large-scale-public-database-of-synthesized-converted-and-replayed-speech/
 - MOS / Listening tests: https://zenodo.org/records/8412617
 
----
-
-### 🔹 DSD-Corpus — Diverse Synthesizer for Deepfake Voice Detection
+### DSD-Corpus — Diverse Synthesizer for Deepfake Voice Detection
 Dataset moderno de voces reales y sintetizadas por múltiples TTS.
 
 - Descarga: https://zenodo.org/records/13788455
 
----
-
-### 🔹 LibriTTS — Voces Reales (Multi-Speaker)
+### LibriTTS — Voces Reales (Multi-Speaker)
 Corpus ampliamente usado para TTS y como base de voces reales.
 
 - LibriTTS (SLR60): https://us.openslr.org/60/
 - LibriTTS-R (restaurado – SLR141): https://www.openslr.org/141/
 - Información extra: https://korshakov.com/datasets/libritts-r
 
----
-
-### 🔹 AUDETER — Deepfake Audio Detection Dataset (Alta Realidad)
+### AUDETER — Deepfake Audio Detection Dataset (Alta Realidad)
 Dataset de gran escala con sintetizadores modernos (2024–2025).
 
 - Paper: https://arxiv.org/abs/2509.04345
 
----
-
-### 🔹 Recursos Adicionales (Reales + Sintéticos)
-Estos datasets también fueron mencionados previamente y son útiles para robustez y testing:
+### Recursos Adicionales (Reales + Sintéticos)
+Útiles para robustez y testing:
 
 #### FoR: Fake-or-Real Speech Dataset
 - Info: https://cisaad.umbc.edu/for-fake-or-real-dataset-for-synthetic-speech-detection/
@@ -422,9 +175,7 @@ Estos datasets también fueron mencionados previamente y son útiles para robust
 #### ELAD-SVDSR Dataset (Long recordings + deepfake)
 - Info: https://arxiv.org/abs/2510.00218
 
----
-
-### ✔ Recomendación de uso
+### Recomendación de combinación
 Para máxima robustez del sistema *DetectVoice*, utilizar combinaciones de:
 
 - **Real:** LibriTTS, LibriTTS-R  
@@ -434,6 +185,23 @@ Para máxima robustez del sistema *DetectVoice*, utilizar combinaciones de:
 
 Estas bases cubren **TTS de baja calidad → alta calidad**, **Voice Conversion**, **deepfakes de última generación**, **audios adversariales**, y **grabaciones reales**.
 
+Respeta las licencias y condiciones de uso de cada dataset. Los datos no se incluyen en el repositorio.
 
----
-© 2025 DetectVoice Adversarial Suite. All rights reserved.
+## Uso responsable
+
+DetectVoice es una herramienta **defensiva**: su objetivo es detectar voces sintéticas para proteger a las personas de fraudes, suplantación e ingeniería social. No está permitido usar este código, sus modelos ni los datos asociados para crear deepfakes, suplantar identidades, evadir sistemas biométricos o tratar voces de terceros sin su consentimiento. El generador de juguete de la suite adversarial produce audio de baja fidelidad a propósito y solo sirve para probar discriminadores.
+
+Un resultado de DetectVoice es una estimación estadística, no una prueba forense. Ante una llamada sospechosa, la recomendación sigue siendo cortar y devolver la llamada por un canal oficial.
+
+El tratamiento de voz es tratamiento de datos personales: quien despliegue esta herramienta es responsable de cumplir la normativa aplicable (en Chile, la Ley 19.628 y la Ley 21.719 de protección de datos personales).
+
+## Autor
+
+**Ethan Astorga Contreras** · Santiago, Chile
+Desarrollador de sistemas de IA (RAG, agentes, pipelines de datos y visión computacional). Estudiante de Ingeniería en Informática en DuocUC y miembro de la Comisión I+D+i de la Cámara Chilena de Inteligencia Artificial (CCHIA).
+
+¿Ideas, issues o quieres colaborar? Abre un [issue](https://github.com/ethan1213/DetectVoice/issues) o un pull request.
+
+## Licencia
+
+[MIT](LICENSE) © 2025 Ethan Astorga Contreras

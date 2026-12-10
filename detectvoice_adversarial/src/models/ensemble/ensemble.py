@@ -12,7 +12,7 @@ import torch
 import torch.nn as nn
 from typing import List, Dict, Optional
 import numpy as np
-from src.utils.logger import get_logger
+from detectvoice_adversarial.src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 

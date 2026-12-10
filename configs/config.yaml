@@ -396,9 +396,9 @@ logging:
 
   # MLflow
   mlflow:
-    enabled: true
+    enabled: false  # optional: pip install mlflow and set to true
     experiment_name: "detectvoice_experiments"
-    tracking_uri: "outputs/logs/mlruns"
+    tracking_uri: "sqlite:///outputs/mlflow.db"
 
   # Console logging
   console:
@@ -476,18 +476,6 @@ export:
   quantization:
     enabled: false
     method: "dynamic"  # Options: dynamic, static
-
-# Inference Settings
-inference:
-  batch_size: 1
-  device: "cuda"  # Options: cuda, cpu, mps
-  use_fp16: false
-
-  # Real-time processing
-  real_time:
-    enabled: false
-    chunk_duration: 1.0
-    overlap: 0.5
 
 # Paths
 paths:

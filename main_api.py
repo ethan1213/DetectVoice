@@ -1,166 +1,130 @@
 """
-FastAPI Backend for DetectVoice
+DetectVoice API (FastAPI) + web UI.
 
-This API provides endpoints to upload audio files and get real/fake predictions,
-and serves the frontend application.
+    python main_api.py                       # http://127.0.0.1:8000
+    DETECTVOICE_CHECKPOINT=path/to/best_model.pt python main_api.py
+
+Endpoints:
+    GET  /health   -> model status
+    POST /predict  -> multipart upload of an audio file, returns fake/real + probability
+
+If no trained checkpoint is found the API starts, but /predict answers 503.
+It never returns a made-up prediction.
 """
+import os
+import sys
+import tempfile
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import torch
 import uvicorn
-from fastapi import FastAPI, File, UploadFile, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-import shutil
-from pathlib import Path
-import time
-import yaml
-import torch
-import torchaudio
-import librosa
-import numpy as np
 
-# Adjust the path to import from the 'src' and 'detectvoice_adversarial' directories
-import sys
 project_root = Path(__file__).parent.resolve()
-if str(project_root) not in sys.path:
-    sys.path.insert(0, str(project_root))
+sys.path.insert(0, str(project_root))
 
-from src.models.model_factory import create_model
-from src.models.ensemble.master_ensemble import EnsembleModel
-from detectvoice_adversarial.src.utils.audio import load_audio, AudioFeatureExtractor
+from src.pipeline import (FAKE_LABEL, REAL_LABEL, build_feature_extractor, load_config,
+                          load_trained_model, preprocess_file)
 
-# Global variables for configuration and model
-CONFIG = None
-MODEL = None
-DEVICE = "cpu"
-AUDIO_FEATURE_EXTRACTOR = None
+CONFIG_PATH = os.getenv("DETECTVOICE_CONFIG", str(project_root / "configs" / "config.yaml"))
+CHECKPOINT = os.getenv("DETECTVOICE_CHECKPOINT", str(project_root / "outputs" / "models" / "best_model.pt"))
+MAX_UPLOAD_MB = float(os.getenv("DETECTVOICE_MAX_UPLOAD_MB", "20"))
+ALLOWED_SUFFIXES = {".wav", ".flac", ".mp3", ".ogg", ".m4a"}
+ALLOWED_ORIGINS = os.getenv("DETECTVOICE_CORS_ORIGINS", "http://127.0.0.1:8000,http://localhost:8000").split(",")
 
-# Create a temporary directory for uploads
-UPLOAD_DIR = Path("temp_uploads")
-UPLOAD_DIR.mkdir(exist_ok=True)
+STATE = {"config": None, "model": None, "info": None, "extractor": None, "device": "cpu"}
+
+
+def startup() -> None:
+    config = load_config(CONFIG_PATH)
+    device = "cuda" if torch.cuda.is_available() and config.get("inference", {}).get("device") == "cuda" else "cpu"
+    STATE.update(config=config, device=device, extractor=build_feature_extractor(config))
+    ckpt = Path(CHECKPOINT)
+    if ckpt.exists():
+        model, info = load_trained_model(ckpt, device=device, config=config)
+        STATE.update(model=model, info=info)
+        print(f"Model '{info['model_name']}' loaded from {ckpt} on {device}")
+    else:
+        print(f"WARNING: no checkpoint at {ckpt}. Train one with `python train.py --model cnn_2d`. "
+              "/predict will return 503 until then.")
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    startup()
+    yield
+
 
 app = FastAPI(
     title="DetectVoice API",
-    description="API for real-time audio deepfake detection.",
-    version="1.0.0"
+    description="Detección de voz sintética (audio deepfake) a partir de un archivo de audio.",
+    version="2.1.0",
+    lifespan=lifespan,
 )
+app.add_middleware(CORSMiddleware, allow_origins=ALLOWED_ORIGINS, allow_methods=["GET", "POST"], allow_headers=["*"])
 
-# Configure CORS to allow frontend communication
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
-def load_config(config_path='configs/config.yaml') -> dict:
-    with open(config_path, 'r', encoding='utf-8') as f:
-        return yaml.safe_load(f)
+@app.get("/health", tags=["Status"])
+def health():
+    info = STATE["info"] or {}
+    return {
+        "status": "ok",
+        "model_loaded": STATE["model"] is not None,
+        "model": info.get("model_name"),
+        "feature_type": info.get("feature_type"),
+        "device": STATE["device"],
+    }
 
-def preprocess_audio(audio_path: Path) -> torch.Tensor:
-    global CONFIG, AUDIO_FEATURE_EXTRACTOR, DEVICE
-    data_cfg = CONFIG.get('data', {})
-    feature_cfg = data_cfg.get('features', {})
-
-    if AUDIO_FEATURE_EXTRACTOR is None:
-        AUDIO_FEATURE_EXTRACTOR = AudioFeatureExtractor(**data_cfg)
-
-    waveform, sr = load_audio(audio_path, sample_rate=data_cfg.get('sample_rate', 16000), duration=data_cfg.get('duration', 3.0))
-    feature_type = CONFIG.get('inference', {}).get('feature_type', 'mel_spectrogram')
-
-    if feature_type == "mel_spectrogram":
-        features = AUDIO_FEATURE_EXTRACTOR.extract_mel_spectrogram(waveform)
-    else: # Add other feature types as needed
-        features = AUDIO_FEATURE_EXTRACTOR.extract_mfcc(waveform)
-
-    if data_cfg.get('normalization', {}).get('enabled', True):
-        features = AUDIO_FEATURE_EXTRACTOR.normalize(features)
-
-    if features.dim() == 2:
-        features = features.unsqueeze(0).unsqueeze(0)
-    
-    return features.to(DEVICE)
-
-def load_inference_model():
-    global CONFIG, MODEL, DEVICE
-    print("Loading inference configuration...")
-    inference_cfg = CONFIG.get('inference', {})
-    models_dir = CONFIG.get('paths', {}).get('models_dir', 'outputs/models')
-    DEVICE = inference_cfg.get('device', 'cuda' if torch.cuda.is_available() else 'cpu')
-    print(f"Inference device: {DEVICE}")
-
-    # Simplified logic: always load a single model for now
-    model_name = inference_cfg.get('single_model_name', 'cnn_2d')
-    print(f"Loading model: {model_name}...")
-    
-    model_instance = create_model(model_name, inference_cfg.get('feature_type', 'mel_spectrogram'), CONFIG)
-    model_path = Path(models_dir) / "best_model.pt"
-
-    if model_path.exists():
-        print(f"Loading weights from {model_path}...")
-        state_dict = torch.load(model_path, map_location=DEVICE)['model_state_dict']
-        model_instance.load_state_dict(state_dict)
-        MODEL = model_instance.to(DEVICE).eval()
-        print(f"Model '{model_name}' loaded successfully.")
-    else:
-        print(f"Warning: Model weights not found at {model_path}. API will run with a dummy model.")
-        class DummyModel(torch.nn.Module):
-            def forward(self, x):
-                return torch.tensor([[10.0, 0.0]], device=x.device)
-        MODEL = DummyModel().to(DEVICE).eval()
-        print("Fallback to generic dummy model for inference.")
-
-    print("Model loading complete.")
-
-@app.on_event("startup")
-async def startup_event():
-    global CONFIG
-    CONFIG = load_config()
-    load_inference_model()
-    print("API startup complete.")
 
 @app.post("/predict", tags=["Prediction"])
-async def predict_audio(file: UploadFile = File(...)):
-    if not file.content_type.startswith("audio/"):
-        raise HTTPException(status_code=400, detail="Invalid file type.")
-    if MODEL is None:
-        raise HTTPException(status_code=500, detail="Model not loaded.")
+async def predict(file: UploadFile = File(...)):
+    if STATE["model"] is None:
+        raise HTTPException(status_code=503, detail="No hay un modelo entrenado cargado. Ver README > Entrenamiento.")
 
-    file_path = UPLOAD_DIR / file.filename
+    suffix = Path(file.filename or "").suffix.lower()
+    if suffix not in ALLOWED_SUFFIXES:
+        raise HTTPException(status_code=400, detail=f"Formato no soportado. Usa: {', '.join(sorted(ALLOWED_SUFFIXES))}")
+
+    data = await file.read()
+    if len(data) > MAX_UPLOAD_MB * 1024 * 1024:
+        raise HTTPException(status_code=413, detail=f"Archivo sobre {MAX_UPLOAD_MB:.0f} MB")
+    if not data:
+        raise HTTPException(status_code=400, detail="Archivo vacío")
+
+    # Write to a server-generated temp name: the client filename is never used as a path.
+    tmp = tempfile.NamedTemporaryFile(suffix=suffix, delete=False)
     try:
-        with open(file_path, "wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
-        
-        features = preprocess_audio(file_path)
-
+        tmp.write(data)
+        tmp.close()
+        info = STATE["info"]
+        try:
+            features = preprocess_file(Path(tmp.name), STATE["config"], info["feature_type"], STATE["extractor"])
+        except Exception:
+            raise HTTPException(status_code=400, detail="No se pudo decodificar el audio")
         with torch.no_grad():
-            outputs = MODEL(features)
-            probs = torch.softmax(outputs, dim=1)[0]
-            is_fake_proba = probs[0].item() if len(probs) > 0 else 0.0
-            is_real_proba = probs[1].item() if len(probs) > 1 else 0.0
-
-            is_fake_prediction = is_fake_proba > is_real_proba
-            confidence = max(is_fake_proba, is_real_proba)
-        
-        explanation = "Model explanation placeholder."
-
-        return JSONResponse(content={
-            "filename": file.filename,
-            "is_fake": is_fake_prediction,
-            "confidence_score": f"{confidence:.2f}",
-            "explanation": explanation
-        })
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+            probs = torch.softmax(STATE["model"](features.to(STATE["device"])), dim=1)[0].cpu()
     finally:
-        if file_path.exists():
-            file_path.unlink()
+        os.unlink(tmp.name)
 
-# --- Mount Static Files for Frontend ---
-# This MUST be the last thing before the __main__ block
-app.mount("/", StaticFiles(directory="frontend", html=True), name="frontend")
+    p_fake = float(probs[FAKE_LABEL])
+    p_real = float(probs[REAL_LABEL])
+    return {
+        "filename": Path(file.filename).name,
+        "is_fake": p_fake > p_real,
+        "label": "fake" if p_fake > p_real else "real",
+        "probability_fake": round(p_fake, 4),
+        "confidence": round(max(p_fake, p_real), 4),
+        "model": info["model_name"],
+        "analyzed_seconds": STATE["config"].get("data", {}).get("duration", 3.0),
+    }
+
+
+# Static web UI (must be mounted last so it does not shadow the API routes)
+app.mount("/", StaticFiles(directory=str(project_root / "frontend"), html=True), name="frontend")
 
 if __name__ == "__main__":
-    print("Starting DetectVoice API server...")
-    print("Access the web UI at http://127.0.0.1:8000")
-    uvicorn.run("main_api:app", host="127.0.0.1", port=8000, reload=True)
+    print("DetectVoice UI: http://127.0.0.1:8000  |  API docs: http://127.0.0.1:8000/docs")
+    uvicorn.run("main_api:app", host=os.getenv("HOST", "127.0.0.1"), port=int(os.getenv("PORT", "8000")))

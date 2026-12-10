@@ -1,197 +1,102 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="es">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>DetectVoice - Audio Deepfake Detection</title>
-    <!-- Bootstrap CSS -->
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <style>
-        body {
-            background-color: #f8f9fa;
-        }
-        .container {
-            max-width: 700px;
-        }
-        .card {
-            border: none;
-            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
-        }
-        .upload-area {
-            border: 2px dashed #0d6efd;
-            padding: 40px;
-            text-align: center;
-            cursor: pointer;
-            background-color: #e9ecef;
-            transition: background-color 0.2s;
-        }
-        .upload-area:hover {
-            background-color: #dbe7ff;
-        }
-        #file-name {
-            font-weight: bold;
-            margin-top: 15px;
-        }
-        .spinner-border {
-            width: 3rem;
-            height: 3rem;
-        }
-        .result-card {
-            display: none; /* Initially hidden */
-        }
-        .result-fake {
-            border-left: 5px solid #dc3545;
-        }
-        .result-real {
-            border-left: 5px solid #198754;
-        }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DetectVoice · ¿Es real esta voz?</title>
+<style>
+  :root { --bg:#0f1115; --card:#171a21; --line:#272b35; --text:#e8eaf0; --muted:#9aa1b2;
+          --accent:#5b8cff; --fake:#ff5d5d; --real:#3ccf91; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:640px; margin:0 auto; padding:48px 20px; }
+  h1 { font-size:2rem; margin:0 0 4px; letter-spacing:-0.02em; }
+  .lead { color:var(--muted); margin:0 0 28px; line-height:1.5; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:22px; }
+  .drop { border:2px dashed var(--line); border-radius:12px; padding:36px 16px; text-align:center; cursor:pointer; transition:border-color .15s, background .15s; }
+  .drop:hover, .drop.over { border-color:var(--accent); background:#1b2030; }
+  .drop strong { display:block; margin-bottom:6px; }
+  .drop span { color:var(--muted); font-size:.9rem; }
+  #file-name { margin:14px 0 0; text-align:center; color:var(--muted); min-height:1.2em; word-break:break-all; }
+  button { width:100%; margin-top:16px; padding:13px; border:0; border-radius:10px; background:var(--accent); color:#fff; font-size:1rem; font-weight:600; cursor:pointer; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  #result { display:none; margin-top:18px; }
+  .verdict { font-size:1.4rem; font-weight:700; margin:0 0 12px; }
+  .fake .verdict { color:var(--fake); } .real .verdict { color:var(--real); }
+  .bar { height:10px; background:var(--line); border-radius:6px; overflow:hidden; }
+  .bar div { height:100%; background:var(--fake); width:0; transition:width .4s; }
+  .meta { color:var(--muted); font-size:.88rem; margin-top:10px; line-height:1.5; }
+  .note { color:var(--muted); font-size:.82rem; margin-top:26px; line-height:1.55; }
+  .status { font-size:.82rem; color:var(--muted); margin-bottom:14px; }
+  .status b { color:var(--text); }
+  .error { color:var(--fake); }
+</style>
 </head>
 <body>
-    <div class="container mt-5">
-        <div class="text-center mb-4">
-            <h1 class="display-5">DetectVoice</h1>
-            <p class="lead">Advanced Audio Deepfake Detection</p>
-        </div>
+<main>
+  <h1>DetectVoice</h1>
+  <p class="lead">Sube un audio y el modelo estima si la voz es humana o fue generada con IA (clonación de voz, TTS). Pensado para ayudar a prevenir estafas telefónicas y suplantación.</p>
 
-        <div class="card p-4">
-            <div class="card-body">
-                <input type="file" id="audio-file-input" accept="audio/*" class="d-none">
-                <div id="upload-area" class="upload-area rounded">
-                    <h5>Drag & Drop an audio file here</h5>
-                    <p class="text-muted">or click to select a file</p>
-                </div>
-                <p id="file-name" class="text-center"></p>
-
-                <div class="d-grid mt-3">
-                    <button id="predict-button" class="btn btn-primary" disabled>Analyze Audio</button>
-                </div>
-            </div>
-        </div>
-
-        <!-- Loading Spinner -->
-        <div id="loading-spinner" class="text-center mt-4" style="display: none;">
-            <div class="spinner-border text-primary" role="status">
-                <span class="visually-hidden">Loading...</span>
-            </div>
-            <p class="mt-2">Analyzing... this may take a moment.</p>
-        </div>
-
-        <!-- Result Card -->
-        <div id="result-card" class="card mt-4 result-card">
-            <div class="card-body">
-                <h4 class="card-title">Analysis Result</h4>
-                <div class="row">
-                    <div class="col-md-6">
-                        <p><strong>Verdict:</strong> <span id="result-verdict" class="fw-bold"></span></p>
-                        <p><strong>Confidence:</strong> <span id="result-confidence"></span></p>
-                    </div>
-                    <div class="col-md-6">
-                        <p><strong>File:</strong> <span id="result-filename"></span></p>
-                    </div>
-                </div>
-                <hr>
-                <h6><strong>Model Explanation:</strong></h6>
-                <p id="result-explanation" class="text-muted"></p>
-            </div>
-        </div>
+  <div class="card">
+    <div class="status" id="status">Comprobando el servidor…</div>
+    <input type="file" id="file" accept=".wav,.flac,.mp3,.ogg,.m4a,audio/*" hidden>
+    <div class="drop" id="drop">
+      <strong>Arrastra un audio aquí</strong>
+      <span>o toca para elegir un archivo · WAV, FLAC, MP3, OGG, M4A</span>
     </div>
+    <p id="file-name"></p>
+    <button id="analyze" disabled>Analizar audio</button>
+  </div>
 
-    <script>
-        const uploadArea = document.getElementById('upload-area');
-        const fileInput = document.getElementById('audio-file-input');
-        const fileNameDisplay = document.getElementById('file-name');
-        const predictButton = document.getElementById('predict-button');
-        const loadingSpinner = document.getElementById('loading-spinner');
-        const resultCard = document.getElementById('result-card');
+  <div class="card" id="result">
+    <p class="verdict" id="verdict"></p>
+    <div class="bar"><div id="bar"></div></div>
+    <p class="meta" id="meta"></p>
+  </div>
 
-        let selectedFile = null;
+  <p class="note">El resultado es una estimación estadística, no una prueba. Ante una llamada sospechosa, corta y vuelve a llamar tú al número oficial de la persona o institución. DetectVoice es un proyecto open source de investigación defensiva.</p>
+</main>
 
-        // Handle click to upload
-        uploadArea.addEventListener('click', () => fileInput.click());
+<script>
+  const $ = (id) => document.getElementById(id);
+  let selected = null;
 
-        // Handle drag and drop
-        uploadArea.addEventListener('dragover', (e) => {
-            e.preventDefault();
-            uploadArea.style.backgroundColor = '#dbe7ff';
-        });
-        uploadArea.addEventListener('dragleave', () => {
-            uploadArea.style.backgroundColor = '#e9ecef';
-        });
-        uploadArea.addEventListener('drop', (e) => {
-            e.preventDefault();
-            uploadArea.style.backgroundColor = '#e9ecef';
-            const files = e.dataTransfer.files;
-            if (files.length > 0 && files[0].type.startsWith('audio/')) {
-                handleFile(files[0]);
-            }
-        });
+  fetch('/health').then(r => r.json()).then(h => {
+    $('status').innerHTML = h.model_loaded
+      ? `Modelo cargado: <b>${h.model}</b> (${h.feature_type})`
+      : '<span class="error">No hay un modelo entrenado en el servidor.</span>';
+  }).catch(() => { $('status').innerHTML = '<span class="error">No se pudo contactar al servidor.</span>'; });
 
-        // Handle file selection from input
-        fileInput.addEventListener('change', () => {
-            if (fileInput.files.length > 0) {
-                handleFile(fileInput.files[0]);
-            }
-        });
-        
-        function handleFile(file) {
-            selectedFile = file;
-            fileNameDisplay.textContent = file.name;
-            predictButton.disabled = false;
-        }
+  const pick = (f) => { if (!f) return; selected = f; $('file-name').textContent = f.name; $('analyze').disabled = false; };
+  $('drop').onclick = () => $('file').click();
+  $('file').onchange = () => pick($('file').files[0]);
+  $('drop').ondragover = (e) => { e.preventDefault(); $('drop').classList.add('over'); };
+  $('drop').ondragleave = () => $('drop').classList.remove('over');
+  $('drop').ondrop = (e) => { e.preventDefault(); $('drop').classList.remove('over'); pick(e.dataTransfer.files[0]); };
 
-        // Handle prediction button click
-        predictButton.addEventListener('click', async () => {
-            if (!selectedFile) return;
-
-            loadingSpinner.style.display = 'block';
-            resultCard.style.display = 'none';
-            predictButton.disabled = true;
-
-            const formData = new FormData();
-            formData.append('file', selectedFile);
-
-            try {
-                const response = await fetch('http://127.0.0.1:8000/predict', {
-                    method: 'POST',
-                    body: formData,
-                });
-
-                if (!response.ok) {
-                    throw new Error(`Server error: ${response.statusText}`);
-                }
-
-                const data = await response.json();
-                displayResult(data);
-
-            } catch (error) {
-                console.error('Error:', error);
-                alert('An error occurred while analyzing the file.');
-            } finally {
-                loadingSpinner.style.display = 'none';
-                predictButton.disabled = false;
-            }
-        });
-        
-        function displayResult(data) {
-            document.getElementById('result-filename').textContent = data.filename;
-            document.getElementById('result-confidence').textContent = data.confidence_score;
-            document.getElementById('result-explanation').textContent = data.explanation;
-            
-            const verdictSpan = document.getElementById('result-verdict');
-            if (data.is_fake) {
-                verdictSpan.textContent = "AI-Generated (Fake)";
-                verdictSpan.className = "fw-bold text-danger";
-                resultCard.className = "card mt-4 result-card result-fake";
-            } else {
-                verdictSpan.textContent = "Authentic (Real)";
-                verdictSpan.className = "fw-bold text-success";
-                resultCard.className = "card mt-4 result-card result-real";
-            }
-            
-            resultCard.style.display = 'block';
-        }
-
-    </script>
+  $('analyze').onclick = async () => {
+    if (!selected) return;
+    $('analyze').disabled = true; $('analyze').textContent = 'Analizando…';
+    const body = new FormData(); body.append('file', selected);
+    try {
+      const r = await fetch('/predict', { method: 'POST', body });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.detail || r.statusText);
+      const pct = Math.round(d.probability_fake * 100);
+      $('result').className = 'card ' + (d.is_fake ? 'fake' : 'real');
+      $('verdict').textContent = d.is_fake ? 'Probablemente generada con IA' : 'Probablemente voz humana';
+      $('bar').style.width = pct + '%';
+      $('meta').textContent = `Probabilidad de voz sintética: ${pct}% · modelo ${d.model} · se analizan los primeros ${d.analyzed_seconds} s`;
+    } catch (err) {
+      $('result').className = 'card';
+      $('verdict').innerHTML = '<span class="error">No se pudo analizar</span>';
+      $('bar').style.width = '0';
+      $('meta').textContent = err.message;
+    } finally {
+      $('result').style.display = 'block';
+      $('analyze').disabled = false; $('analyze').textContent = 'Analizar audio';
+    }
+  };
+</script>
 </body>
 </html>

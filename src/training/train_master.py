@@ -5,13 +5,37 @@ Supports all model types with comprehensive logging, early stopping, and advance
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
-from torch.utils.tensorboard import SummaryWriter
-import mlflow
-import mlflow.pytorch
 from tqdm import tqdm
 import numpy as np
 from typing import Dict, Optional
+from pathlib import Path
 import os
+
+# Experiment tracking is optional: training must work without these installed.
+try:
+    from torch.utils.tensorboard import SummaryWriter
+except ImportError:  # pragma: no cover
+    SummaryWriter = None
+try:
+    import mlflow
+except ImportError:  # pragma: no cover
+    mlflow = None
+
+# Label convention used across the project: 0 = fake (synthetic), 1 = real.
+# Metrics treat "fake" as the positive class, since that is what we detect.
+FAKE_LABEL = 0
+
+
+def _flatten(d: Dict, prefix: str = "") -> Dict[str, str]:
+    """Flatten a nested config into MLflow-friendly key/value params."""
+    out = {}
+    for k, v in d.items():
+        key = f"{prefix}.{k}" if prefix else str(k)
+        if isinstance(v, dict):
+            out.update(_flatten(v, key))
+        else:
+            out[key] = str(v)[:250]
+    return out
 from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
 
 class MasterTrainer:
@@ -29,12 +53,20 @@ class MasterTrainer:
         self.mlflow_run = None
 
         # Setup logging
-        if self.logging_config.get('tensorboard', {}).get('enabled', True):
+        self.use_mlflow = mlflow is not None and self.logging_config.get('mlflow', {}).get('enabled', True)
+        if SummaryWriter is not None and self.logging_config.get('tensorboard', {}).get('enabled', True):
             self.writer = SummaryWriter(self.logging_config.get('tensorboard', {}).get('log_dir', 'outputs/logs/tensorboard'))
 
-        if self.logging_config.get('mlflow', {}).get('enabled', True):
-            mlflow.set_tracking_uri(self.logging_config.get('mlflow', {}).get('tracking_uri', 'outputs/logs/mlruns'))
-            mlflow.set_experiment(self.logging_config.get('mlflow', {}).get('experiment_name', 'detectvoice'))
+        if self.use_mlflow:
+            try:
+                uri = self.logging_config.get('mlflow', {}).get('tracking_uri', 'sqlite:///outputs/mlflow.db')
+                if uri.startswith('sqlite:///'):
+                    Path(uri[len('sqlite:///'):]).parent.mkdir(parents=True, exist_ok=True)
+                mlflow.set_tracking_uri(uri)
+                mlflow.set_experiment(self.logging_config.get('mlflow', {}).get('experiment_name', 'detectvoice'))
+            except Exception as e:  # tracking must never block training
+                print(f"Warning: MLflow disabled ({e.__class__.__name__}: {e})")
+                self.use_mlflow = False
 
         # Optimizer, Scheduler, and Loss
         self.optimizer = self._get_optimizer()
@@ -51,7 +83,7 @@ class MasterTrainer:
 
         # Best metrics for checkpointing
         self.checkpoint_config = self.training_config.get('checkpoint', {})
-        self.best_checkpoint_metric = 0.0
+        self.best_checkpoint_metric = -float("inf")  # always keep at least one checkpoint
 
     def _get_optimizer(self):
         opt_name = self.training_config.get('optimizer', 'adamw').lower()
@@ -127,9 +159,9 @@ class MasterTrainer:
         metrics = {
             'val_loss': total_loss / len(val_loader),
             'val_acc': accuracy_score(all_labels, all_preds) * 100,
-            'val_f1': f1_score(all_labels, all_preds, average='binary') * 100,
-            'val_precision': precision_score(all_labels, all_preds, average='binary') * 100,
-            'val_recall': recall_score(all_labels, all_preds, average='binary') * 100,
+            'val_f1': f1_score(all_labels, all_preds, pos_label=FAKE_LABEL, zero_division=0) * 100,
+            'val_precision': precision_score(all_labels, all_preds, pos_label=FAKE_LABEL, zero_division=0) * 100,
+            'val_recall': recall_score(all_labels, all_preds, pos_label=FAKE_LABEL, zero_division=0) * 100,
         }
         return metrics
 
@@ -161,9 +193,9 @@ class MasterTrainer:
 
     def train(self, train_loader: DataLoader, val_loader: DataLoader):
         epochs = self.training_config.get('epochs', 100)
-        if self.logging_config.get('mlflow', {}).get('enabled', True):
+        if self.use_mlflow:
             mlflow.start_run()
-            mlflow.log_params(self.config)
+            mlflow.log_params(_flatten(self.config))
 
         for epoch in range(1, epochs + 1):
             train_loss, train_acc = self.train_epoch(train_loader, epoch)
@@ -180,7 +212,7 @@ class MasterTrainer:
                 for key, val in val_metrics.items():
                     self.writer.add_scalar(f"Validation/{key.replace('_', ' ').title()}", val, epoch)
 
-            if self.logging_config.get('mlflow', {}).get('enabled', True):
+            if self.use_mlflow:
                 mlflow.log_metrics({'train_loss': train_loss, 'train_acc': train_acc, **val_metrics}, step=epoch)
 
             # Checkpoint best model
@@ -201,7 +233,7 @@ class MasterTrainer:
             if self._check_early_stopping(val_metrics[self.es_monitor]):
                 break
 
-        if self.logging_config.get('mlflow', {}).get('enabled', True):
+        if self.use_mlflow:
             mlflow.end_run()
 
         if self.writer:

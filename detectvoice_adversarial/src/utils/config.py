@@ -9,7 +9,7 @@ Use responsibly and in compliance with local laws and ethical guidelines.
 import yaml
 from pathlib import Path
 from typing import Any, Dict
-from src.utils.logger import get_logger
+from detectvoice_adversarial.src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 

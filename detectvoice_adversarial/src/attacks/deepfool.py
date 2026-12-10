@@ -15,8 +15,8 @@ import torch
 import torch.nn as nn
 from typing import Tuple, Optional
 import numpy as np
-from src.utils.audio import compute_snr
-from src.utils.logger import get_logger
+from detectvoice_adversarial.src.utils.audio import compute_snr
+from detectvoice_adversarial.src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
@@ -74,7 +74,6 @@ class DeepFool:
             Tuple of (adversarial example, metrics)
         """
         x = x.clone().detach().unsqueeze(0)
-        x.requires_grad = True
 
         # Get initial prediction
         with torch.no_grad():
@@ -83,68 +82,44 @@ class DeepFool:
 
         if pred_label != y:
             # Already misclassified
-            return x.squeeze(0).detach(), {'iterations': 0, 'l2_norm': 0.0}
+            return x.squeeze(0).detach(), {'iterations': 0, 'l2_norm': 0.0, 'success': True}
 
         x_adv = x.clone()
+        r_total = torch.zeros_like(x)
         iteration = 0
 
         while pred_label == y and iteration < self.max_iter:
-            x_adv.requires_grad = True
+            x_in = x_adv.detach().clone().requires_grad_(True)
+            f = self.model(x_in)
 
-            # Forward pass
-            f = self.model(x_adv)
-
-            # Get gradients for all classes
-            gradients = []
+            # Gradient of every class logit w.r.t. the input
+            grads = []
             for k in range(self.num_classes):
-                if k == y:
-                    continue
+                g, = torch.autograd.grad(f[0, k], x_in, retain_graph=True)
+                grads.append(g)
 
-                self.model.zero_grad()
-                if x_adv.grad is not None:
-                    x_adv.grad.zero_()
-
-                f[0, k].backward(retain_graph=True)
-                gradients.append(x_adv.grad.clone())
-
-            # Find minimal perturbation
             with torch.no_grad():
                 min_dist = float('inf')
-                best_w = None
-                best_f = None
-
-                f_y = f[0, y].item()
-
-                for k, grad_k in enumerate(gradients):
-                    if k >= y:
-                        k_class = k + 1
-                    else:
-                        k_class = k
-
-                    w_k = grad_k
-                    f_k = f[0, k_class].item()
-
-                    # Distance to hyperplane
-                    dist = abs(f_k - f_y) / (torch.norm(w_k.flatten()) + 1e-8)
-
+                best_r = None
+                for k in range(self.num_classes):
+                    if k == y:
+                        continue
+                    # Linearised decision boundary between class k and the true class
+                    w_k = grads[k] - grads[y]
+                    f_k = (f[0, k] - f[0, y]).item()
+                    w_norm = torch.norm(w_k.flatten()) + 1e-8
+                    dist = abs(f_k) / w_norm
                     if dist < min_dist:
                         min_dist = dist
-                        best_w = w_k
-                        best_f = f_k - f_y
+                        best_r = (abs(f_k) + 1e-4) / (w_norm ** 2) * w_k
 
-                # Update adversarial example
-                if best_w is not None:
-                    r = (best_f / (torch.norm(best_w.flatten()) ** 2 + 1e-8)) * best_w
-                    x_adv = x_adv + (1 + self.overshoot) * r
-
-                    # Clip
+                if best_r is not None:
+                    r_total = r_total + best_r
+                    x_adv = x + (1 + self.overshoot) * r_total
                     if self.clip_min is not None and self.clip_max is not None:
                         x_adv = torch.clamp(x_adv, self.clip_min, self.clip_max)
 
-            # Check new prediction
-            with torch.no_grad():
-                f = self.model(x_adv)
-                pred_label = f.argmax(dim=1).item()
+                pred_label = self.model(x_adv).argmax(dim=1).item()
 
             iteration += 1
 

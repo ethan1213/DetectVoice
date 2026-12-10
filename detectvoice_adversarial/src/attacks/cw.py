@@ -16,8 +16,8 @@ import torch.nn as nn
 import torch.optim as optim
 from typing import Tuple, Optional
 import numpy as np
-from src.utils.audio import compute_snr
-from src.utils.logger import get_logger
+from detectvoice_adversarial.src.utils.audio import compute_snr
+from detectvoice_adversarial.src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
@@ -141,9 +141,12 @@ class CarliniWagnerL2:
 
             # Compute loss
             f_loss = self._f(outputs, y)
-            l2_dist = torch.norm((x_adv - x).view(batch_size, -1), p=2, dim=1)
+            # Squared L2 (as in the original C&W formulation); it is also
+            # differentiable at zero, unlike the plain L2 norm.
+            l2_sq = ((x_adv - x) ** 2).view(batch_size, -1).sum(dim=1)
+            l2_dist = l2_sq.detach().sqrt()
 
-            loss = l2_dist + self.c * f_loss.sum()
+            loss = l2_sq.sum() + self.c * f_loss.sum()
 
             # Backward pass
             loss.backward()

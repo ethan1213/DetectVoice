@@ -28,10 +28,10 @@ from sklearn.metrics import (
     confusion_matrix
 )
 
-from src.attacks import FGSM, PGD, CarliniWagnerL2, DeepFool
-from src.attacks.spec_perturbations import SpectralPerturbation, LowAmplitudeNoise
-from src.utils.logger import get_logger
-from src.utils.audio import compute_snr
+from detectvoice_adversarial.src.attacks import FGSM, PGD, CarliniWagnerL2, DeepFool
+from detectvoice_adversarial.src.attacks.spec_perturbations import SpectralPerturbation, LowAmplitudeNoise
+from detectvoice_adversarial.src.utils.logger import get_logger
+from detectvoice_adversarial.src.utils.audio import compute_snr
 
 logger = get_logger(__name__)
 

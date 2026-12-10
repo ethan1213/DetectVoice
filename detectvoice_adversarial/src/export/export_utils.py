@@ -17,7 +17,7 @@ import torch.nn as nn
 from pathlib import Path
 from typing import Optional, Dict
 import onnx
-from src.utils.logger import get_logger
+from detectvoice_adversarial.src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
